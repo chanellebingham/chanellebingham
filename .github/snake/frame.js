@@ -47,6 +47,13 @@ function parsePage(html) {
     if (name && name.trim()) months.push({ col: at, name: name.trim() });
     at += a.colspan ? +a.colspan : 1;
   }
+  // The month cells can cover fewer weeks than the grid has. From 27 Dec 2026 the first week (28 Dec 2025) was the
+  // only December week left, and GitHub dropped its month cell: 53 columns, spans adding to 52, so every label read
+  // one column early and checkPage refused to draw. The spans are right, the missing cell is at the start, so line
+  // the month cells up with the END of the grid. checkPage still checks every label against its dates.
+  const weeks = cells.length ? Math.max(...cells.map((c) => c.col)) + 1 : 0;
+  const lead = weeks - at;
+  if (lead > 0) for (const m of months) m.col += lead;
   const t = html.match(/([\d,]+)\s+contributions?\s+in the last year/);
   return { cells, months, total: t ? +t[1].replace(/,/g, '') : null };
 }
