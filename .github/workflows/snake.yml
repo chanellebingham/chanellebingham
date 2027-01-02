@@ -24,7 +24,7 @@ concurrency:
 jobs:
   snake:
     runs-on: ubuntu-latest
-    timeout-minutes: 17   # the step limits below add up to 15 (last 1, snk 4, graph 4, put-back 1, activity 4, put-back 1); the rest is the first checkout and the deploy
+    timeout-minutes: 19   # the step limits below add up to 17 (last 1, snk 4, graph 4, put-back 1, activity 6, put-back 1); the rest is the first checkout and the deploy
     steps:
       - uses: actions/checkout@v7
 
@@ -42,6 +42,10 @@ jobs:
       # tiles and glossy snake are what show. graph.js reads snk's picture closely, so snk is pinned
       # to one release (v3.5.0): a newer one only comes in when someone moves the pin and checks it.
       # If snk fails, the graph still goes up without the snake and the run goes red.
+      # The colours below are snk's own (the old pink and gold) and are never shown: graph.js reads only
+      # the moves and timing out of these pictures and draws its own snake (the colours are in graph.js
+      # SNAKE and frame.js THEMES). They're left as they are so snk's pictures stay the shape graph.js
+      # was tested on.
       - id: snk
         uses: Platane/snk/svg-only@d8f6715049803e982ee5ff501b6b9b7d5deeb09b   # v3.5.0
         continue-on-error: true
@@ -56,7 +60,7 @@ jobs:
         with:
           node-version: 24
 
-      # My contribution graph in glossy pink and gold tiles, the snake eating it on snk's clock, and my
+      # My contribution graph in glossy neon pink and electric blue tiles, the snake eating it on snk's clock, and my
       # three counts underneath, in one box. If the snake or the counts can't be had, the graph still
       # goes up fresh without them and the run goes red. If the graph itself can't be drawn, the last
       # good one is put back from last/ so the README never shows a gap.
@@ -80,11 +84,11 @@ jobs:
           GITHUB_USER: ${{ github.repository_owner }}
           LAST_OK: ${{ steps.last.outcome == 'success' }}
 
-      # What I do on GitHub: the cross from my profile, made sparkly, and one card per organisation.
+      # What I do on GitHub: the cross from my profile, on the same night glass, and one card per organisation.
       # Like the graph, anything that goes wrong puts the last good pictures back.
       - id: activity
         continue-on-error: true
-        timeout-minutes: 5   # worst case about 4 minutes: 5 pairs of organisation pages, each 20 s, a 3 s wait and a 20 s retry, then the put-back's fetches at once (20 s)
+        timeout-minutes: 6   # worst case about 5 minutes: 6 pairs of organisation pages (12 cards), each 20 s, a 3 s wait and a 20 s retry, then the put-back's fetches at once (20 s)
         run: node .github/snake/activity.js dist last
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,8 +1,10 @@
-// Draws my contribution graph in glossy pink and gold tiles, with a glossy pink snake with thin gold
-// scales eating it, and my three counts underneath, all in one gold-edged box. The months run along
-// the top, Mon/Wed/Fri down the side. The tiles in tiles/ are two ElevenLabs renders (a pink jelly
-// tile and a gold one), cut out and tinted into five levels outside this repo; only the finished
-// PNGs live here. Runs in the Snake workflow after snk.
+// Draws my contribution graph in glossy neon pink tiles, the busiest days electric blue, with a glossy
+// pink snake with thin electric-blue scales eating it, and my three counts underneath, all on one panel
+// of night glass with a rim that glows pink to blue (the profile's own section cards, v2, 2 Jan 2027).
+// The months run along the top, Mon/Wed/Fri down the side. The tiles in tiles/ are two ElevenLabs
+// renders (a pink jelly tile and a gold one), cut out and tinted into five levels outside this repo,
+// then re-tinted on 2 Jan 2027 (the gold one to electric blue); only the finished PNGs live here, with
+// the glint (glint.png, another render). Runs in the Snake workflow after snk.
 //
 //   node .github/snake/graph.js <dist dir> [<last good dir>]
 //   env: GITHUB_USER, GITHUB_REPOSITORY, GITHUB_TOKEN (for the counts), SNK_DIR (where snk wrote
@@ -26,7 +28,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { checkPage, checkGrid, parseSnake, readPage, readStats, get, num, measure, labels, styles, chipRow, chipDefs, CHIP_H, annotate, THEMES, USER, PITCH } = require('./frame.js');
+const { checkPage, checkGrid, parseSnake, readPage, readStats, get, num, measure, labels, styles, chipRow, chipDefs, CHIP_H, annotate, glassDefs, glassPanel, INSET, stars, glint, twinkleCss, delays, THEMES, USER, PITCH } = require('./frame.js');
 
 const CELL = 13;                          // tile size; the spacing is the snake's PITCH (16), so the tiles are a bit bigger than its 12
 const PAD = 18, LEFT = 32, TOP = 22, FOOT = 34;
@@ -34,17 +36,10 @@ const LANE = 2 * PITCH;                   // snk lets the snake go up to two squ
 const REPO = process.env.GITHUB_REPOSITORY || `${USER}/${USER}`;
 const FILES = ['light', 'dark'].map((theme) => ({ theme, name: `graph-${theme}.svg` }));
 
-const PANEL = {   // the edge is the theme's own gold (THEMES[theme].edge), shared with the chips
-  light: { top: '#FFFFFF', bottom: '#FFF0F7' },
-  dark: { top: '#2A1726', bottom: '#1E0B1C' },
-};
-
-// The snake's glossy pink, top to bottom, and how strong its shine is. Its edge and scales are the
-// theme's gold.
-const SNAKE = {
-  light: { top: '#FF8FCF', mid: '#E0218A', bottom: '#B3156F', shine: 0.75 },
-  dark: { top: '#FFC2E4', mid: '#FF8FCF', bottom: '#E0559F', shine: 0.45 },
-};
+// The snake's glossy neon pink, top to bottom, and how strong its shine is. Its edge and scales are the
+// theme's electric blue (THEMES[theme].edge). The same in both themes, like the glass it moves on.
+const SNAKE_NEON = { top: '#FF9AD5', mid: '#FF2E9A', bottom: '#C2127A', shine: 0.55 };
+const SNAKE = { light: SNAKE_NEON, dark: SNAKE_NEON };
 
 // The five tiles for each theme, read once: only the empty tile differs between light and dark.
 function tileSets(dir) {
@@ -144,11 +139,11 @@ function snakeDefs(theme, edge) {
   const S = SNAKE[theme];
   return `<linearGradient id="sk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${S.top}"/><stop offset=".55" stop-color="${S.mid}"/><stop offset="1" stop-color="${S.bottom}"/></linearGradient>`
     + `<linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="${S.shine}"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>`
-    // Scales: rows of small arcs, every other row shifted half a scale, in a very thin gold line.
-    + `<pattern id="sc" width="4" height="3" patternUnits="userSpaceOnUse"><path d="M0 3a2 2 0 0 1 4 0M-2 1.5a2 2 0 0 1 4 0M2 1.5a2 2 0 0 1 4 0" fill="none" stroke="${edge}" stroke-width=".35" stroke-opacity=".9"/></pattern>`;
+    // Scales: rows of small arcs, every other row shifted half a scale, in a very thin blue line.
+    + `<pattern id="sc" width="4" height="3" patternUnits="userSpaceOnUse"><path d="M0 3a2 2 0 0 1 4 0M-2 1.5a2 2 0 0 1 4 0M2 1.5a2 2 0 0 1 4 0" fill="none" stroke="${edge}" stroke-width=".35" stroke-opacity=".6"/></pattern>`;   // .6: at full strength blue over pink reads purple
 }
 
-// One piece of the snake: glossy pink, gold scales, a shine on top, and a thin gold edge.
+// One piece of the snake: glossy pink, blue scales, a shine on top, and a thin blue edge.
 function snakePiece(s, i, edge) {
   const box = `x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" rx="${s.r}" ry="${s.r}"`;
   const sx = +(s.x + s.w * 0.18).toFixed(2), sy = +(s.y + s.h * 0.1).toFixed(2), sw = +(s.w * 0.64).toFixed(2), sh = +(s.h * 0.38).toFixed(2);
@@ -158,9 +153,9 @@ function snakePiece(s, i, edge) {
 }
 
 // The picture. With no snake it's the still graph; with no stats, the year's total sits on its own
-// line beside the key instead of the three chips.
-function graph(page, theme, tiles, fontB64, { snake = null, stats = null } = {}) {
-  const T = THEMES[theme], P = { ...PANEL[theme], edge: T.edge };
+// line beside the key instead of the three chips. `glint` is glint.png in base64 (none: no glints).
+function graph(page, theme, tiles, fontB64, { snake = null, stats = null, glint: glintB64 = null } = {}) {
+  const T = THEMES[theme];
   const lane = snake ? LANE : 0;
   const cols = Math.max(...page.cells.map((c) => c.col)) + 1;
   const gx = PAD + LEFT + lane, gy = PAD + TOP + lane;
@@ -196,16 +191,26 @@ function graph(page, theme, tiles, fontB64, { snake = null, stats = null } = {})
     ? chipRow(stats, T, { x: gx, y: fy + 14, width: gw })
     : `<text x="${gx}" y="${fy + 1}"><tspan class="n">${num(page.total)}</tspan><tspan class="t" dx="6">contributions in the last year</tspan></text>`;
 
+  // The glass: tiny stars kept off the grid, the labels and the footer, and two glints in the left-hand
+  // corners. Not the right: without the snake's lane there are only 18 px past the key and the chips, and
+  // a glint there sits on "More" or on the last chip. The left corners are clear of the day names, the
+  // grid and the footer either way (the tests check both).
+  const panel = glassPanel(W, H, 18);
+  const keep = [[gx - lane - 46, gy - lane - 22, right + lane + 4, gy + gh + lane + 4], [gx - 4, fy - 16, right + 4, H - PAD + 4]];
+  const sky = stars(W * 31 + H, [INSET + 8, INSET + 8, W - INSET - 8, H - INSET - 8], 18, T.star, keep);
+  const glints = glintB64 ? glint(INSET + 14, INSET + 14, 24, 0) + glint(INSET + 14, H - INSET - 14, 26, 1) : '';
+
   const title = `My contribution graph for the last year: ${num(page.total)} contributions${snake ? ', with a glossy pink snake eating it' : ''}`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-labelledby="gt">`
     + `<title id="gt">${title}</title>`
-    + `<defs>${styles(T, fontB64, stats ? { n: 20, t: 11.5 } : { n: 15, t: 11 })}`
+    + `<defs>${styles(T, fontB64, stats ? { n: 20, t: 11.5 } : { n: 15, t: 11 })}<style>${twinkleCss}${delays(2)}</style>`
     + (snake ? `<style>${snakeCss(snake)}</style>${snakeDefs(theme, T.edge)}` : '')
     + (stats ? chipDefs(T) : '')
-    + `<linearGradient id="panel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${P.top}"/><stop offset="1" stop-color="${P.bottom}"/></linearGradient>`
+    + glassDefs(T, glintB64) + panel.clip
     + `${defs}</defs>`
-    + `<rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="18" fill="url(#panel)" stroke="${P.edge}" stroke-width="1.5"/>`
-    + `<g>${names}</g><g>${cells}</g>${snakeArt}<g>${key}${counts}</g></svg>\n`;
+    + panel.svg
+    + `<g clip-path="url(#inside)">${sky}</g>`
+    + `<g>${names}</g><g>${cells}</g>${snakeArt}<g>${key}${counts}</g>${glints}</svg>\n`;
 }
 
 // The deploy publishes exactly what is in dist, so a graph missing from it would vanish from the
@@ -293,6 +298,10 @@ async function main(dist = process.argv[2], last = process.argv[3]) {
     if (problems.length) throw new Error(`graph not drawn:\n  - ${problems.join('\n  - ')}`);
     const font = fs.readFileSync(path.join(__dirname, 'fredoka-latin.woff2')).toString('base64');
     const tiles = tileSets(path.join(__dirname, 'tiles'));
+    // A missing glint only costs the glints: the graph still goes up, and the run goes red.
+    const glintFile = path.join(__dirname, 'glint.png');
+    const glintB64 = fs.existsSync(glintFile) ? fs.readFileSync(glintFile).toString('base64') : null;
+    if (!glintB64) left.push('glint.png not found, so the graph went up without its glints');
     snakes = FILES.map(({ theme }) => {
       const file = `snake-${theme}.svg`;
       try {
@@ -307,7 +316,7 @@ async function main(dist = process.argv[2], last = process.argv[3]) {
       left.push('so the snake is left out of the other picture too, to keep light and dark alike');
       snakes = snakes.map(() => null);
     }
-    draw = (stats) => writeBoth(dist, FILES.map(({ theme, name }, i) => [name, graph(page, theme, tiles[theme], font, { snake: snakes[i], stats })]));
+    draw = (stats) => writeBoth(dist, FILES.map(({ theme, name }, i) => [name, graph(page, theme, tiles[theme], font, { snake: snakes[i], stats, glint: glintB64 })]));
     draw(null);
   } catch (e) {
     const kept = await keepLastGood(dist, last);

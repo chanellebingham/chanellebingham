@@ -17,15 +17,30 @@ const PITCH = 16;  // snk puts day (col, row) at x = 2 + 16 * col, y = 2 + 16 * 
 const OFF = 2;
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-const THEMES = {
-  light: { label: '#6B0F45', chipTop: '#FFF0F7', chipBottom: '#FFC9E3', edge: '#F2C14E', num: '#E0218A', text: '#6B0F45', gloss: 0.9 },
-  dark: { label: '#F9C3DD', chipTop: '#4A1F3E', chipBottom: '#2A1726', edge: '#F2C14E', num: '#FF8FCF', text: '#FBE9F2', gloss: 0.22 },
+// Neon pink and electric blue on night glass, the v2 look (2 Jan 2027): every picture sits on the same
+// glass in light and dark, like the profile's own section cards, so the two themes share one set of
+// colours. They stay two entries so a picture can still differ by theme if it ever needs to.
+// glass: the panel, top to bottom. chip: the glossy chips and buttons, top to bottom. rim: the glowing
+// border, pink to violet to blue. edge: thin lines (the snake's scales and outline). Text colours clear
+// 4.5:1 on every glass colour here (the tests check).
+const NEON = {
+  glass: ['#170A40', '#0B0424'], chip: ['#231061', '#140838', '#0B0424'], rim: ['#FF2E9A', '#9D5CFF', '#1FD1FF'],
+  edge: '#1FD1FF', label: '#C9B6FF', num: '#FF5CBE', text: '#F2EAFF', blue: '#1FD1FF', gloss: 0.16,
+  star: ['#FFFFFF', '#A6ECFF', '#FF9AD5'],
 };
+const THEMES = { light: { ...NEON }, dark: { ...NEON } };
 
 // ---------- reading ----------
 // One tag's attributes, whatever order they come in.
 const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]));
 const hasClass = (a, name) => (a.class || '').split(/\s+/).includes(name);
+
+// The month a column (a week) starts in, from its first day; 'nothing' for a column with no days.
+function monthOfColumn(cells) {
+  const firstOf = new Map();
+  for (const c of cells) if (!firstOf.has(c.col) || c.row < firstOf.get(c.col).row) firstOf.set(c.col, c);
+  return (col) => (firstOf.has(col) ? MON[+firstOf.get(col).date.slice(5, 7) - 1] : 'nothing');
+}
 
 function parsePage(html) {
   const cells = [];
@@ -47,13 +62,18 @@ function parsePage(html) {
     if (name && name.trim()) months.push({ col: at, name: name.trim() });
     at += a.colspan ? +a.colspan : 1;
   }
-  // The month cells can cover fewer weeks than the grid has. From 27 Dec 2026 the first week (28 Dec 2025) was the
-  // only December week left, and GitHub dropped its month cell: 53 columns, spans adding to 52, so every label read
-  // one column early and checkPage refused to draw. The spans are right, the missing cell is at the start, so line
-  // the month cells up with the END of the grid. checkPage still checks every label against its dates.
+  // The month cells can cover fewer weeks than the grid has: GitHub drops the cell of a month with only
+  // one week at either end of the grid. On 4 Nov 2026 it was the last week (1 Nov 2026); from 27 Dec 2026 it
+  // was the first (28 Dec 2025), and lining the cells up with the start read every label one column early.
+  // The spans are right either way, so the dates decide the end: the labels move to the end of the grid only
+  // when that puts each one on its own month and the start doesn't. checkPage still checks every label.
   const weeks = cells.length ? Math.max(...cells.map((c) => c.col)) + 1 : 0;
   const lead = weeks - at;
-  if (lead > 0) for (const m of months) m.col += lead;
+  if (lead > 0) {
+    const monthOf = monthOfColumn(cells);
+    const fits = (shift) => months.every((m) => monthOf(m.col + shift) === m.name);
+    if (!fits(0) && fits(lead)) for (const m of months) m.col += lead;
+  }
   const t = html.match(/([\d,]+)\s+contributions?\s+in the last year/);
   return { cells, months, total: t ? +t[1].replace(/,/g, '') : null };
 }
@@ -92,9 +112,7 @@ function checkPage(page) {
   }
   // Each month label must sit on the FIRST week that starts in that month. (Only "a week in that
   // month" let a label shifted by one week through, since most months span four or five.)
-  const firstOf = new Map();
-  for (const c of page.cells) if (!firstOf.has(c.col) || c.row < firstOf.get(c.col).row) firstOf.set(c.col, c);
-  const monthOf = (col) => (firstOf.has(col) ? MON[+firstOf.get(col).date.slice(5, 7) - 1] : 'nothing');
+  const monthOf = monthOfColumn(page.cells);
   for (const m of page.months) {
     const got = monthOf(m.col);
     if (got !== m.name) p.push(`month label ${m.name} sits on column ${m.col}, which starts in ${got}`);
@@ -240,15 +258,74 @@ function chipSizes(n, label, room) {
   return { n: +(20 * k).toFixed(2), t: +(11.5 * k).toFixed(2), dx: +(7 * k).toFixed(2), width: at(k) };
 }
 
-// The two gradients the chips use, for a picture's <defs>.
-const chipDefs = (T) => `<linearGradient id="chip" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${T.chipTop}"/><stop offset="1" stop-color="${T.chipBottom}"/></linearGradient>`
+// The two gradients the chips use, for a picture's <defs> (their border is the rim, from glassDefs()).
+const chipDefs = (T) => `<linearGradient id="chip" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${T.chip[0]}"/><stop offset=".55" stop-color="${T.chip[1]}"/><stop offset="1" stop-color="${T.chip[2]}"/></linearGradient>`
   + `<linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="${T.gloss}"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>`;
+
+// ---------- the night glass ----------
+// What every panel and card is made of, as the profile's section cards draw it (build.js card()): the
+// glass, the faint blue grid on it, the rim that glows pink to blue, and the rendered diamond glint
+// (glint.png, a 4 Nov ElevenLabs render; no hand-drawn sparkles). `rim` can run the other way (blue to
+// pink), so a row of cards shimmers both ways.
+const glassDefs = (T, glintB64, { reverse = false } = {}) => {
+  const rim = reverse ? [...T.rim].reverse() : T.rim;
+  return `<linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${T.glass[0]}"/><stop offset="1" stop-color="${T.glass[1]}"/></linearGradient>`
+    + `<linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">${rim.map((c, i) => `<stop offset="${i / (rim.length - 1)}" stop-color="${c}"/>`).join('')}</linearGradient>`
+    + `<pattern id="gridBg" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="${T.blue}" stroke-opacity=".055" stroke-width="1"/></pattern>`
+    + '<filter id="rimGlow" x="-5%" y="-10%" width="110%" height="120%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>'
+    + (glintB64 ? `<symbol id="glint" viewBox="0 0 48 48"><image href="data:image/png;base64,${glintB64}" width="48" height="48"/></symbol>` : '');
+};
+
+// The glass itself, inset so the rim's glow stays inside the picture: the panel, its grid, and a clip
+// for whatever must stay inside it.
+const INSET = 5;
+function glassPanel(W, H, rx) {
+  const box = `x="${INSET}" y="${INSET}" width="${W - 2 * INSET}" height="${H - 2 * INSET}" rx="${rx}"`;
+  return {
+    clip: `<clipPath id="inside"><rect ${box}/></clipPath>`,
+    svg: `<rect ${box} fill="url(#glass)" stroke="url(#rim)" stroke-width="3" filter="url(#rimGlow)"/><rect ${box} fill="url(#gridBg)"/>`,
+  };
+}
+
+// Small deterministic random, so the stars and glints sit in the same places every run.
+function rand(seed) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+// Tiny twinkling stars (dots) in a box, kept out of the `avoid` boxes. Needs twinkleCss.
+function stars(seed, [x0, y0, x1, y1], n, colours, avoid = []) {
+  const r = rand(seed), out = [];
+  for (let tries = 0; out.length < n && tries < n * 50; tries++) {
+    const x = x0 + r() * (x1 - x0), y = y0 + r() * (y1 - y0);
+    if (avoid.some(([a, b, c, d]) => x > a && x < c && y > b && y < d)) continue;
+    out.push(`<circle class="star" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(0.6 + r() * 1.3).toFixed(2)}" fill="${colours[Math.floor(r() * colours.length)]}" style="animation-delay:-${(r() * 4).toFixed(2)}s"/>`);
+  }
+  return out.join('');
+}
+
+// One glint, centred on (x, y), `size` across, twinkling (class sp and gl<i>, from twinkleCss and delays()).
+// Not s<i>: the snake's pieces are .s.s<i>, and a delay there would put the snake off snk's clock.
+const glint = (x, y, size, i) => `<g class="sp gl${i}"><use href="#glint" x="${(x - size / 2).toFixed(1)}" y="${(y - size / 2).toFixed(1)}" width="${size}" height="${size}"/></g>`;
+
+const twinkleCss = '.sp{transform-box:fill-box;transform-origin:center;animation:tw 3.2s ease-in-out infinite}'
+  + '@keyframes tw{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.5)}}'
+  + '.star{animation:st 4s ease-in-out infinite}@keyframes st{0%,100%{opacity:.9}50%{opacity:.25}}'
+  + '@media (prefers-reduced-motion:reduce){.sp,.star{animation:none}}';
+const delays = (n) => Array.from({ length: n }, (_, i) => `.gl${i}{animation-delay:-${(i * 0.53).toFixed(2)}s;animation-duration:${(2.6 + (i % 4) * 0.45).toFixed(2)}s}`).join('');
+
+// WCAG contrast, for the tests and for anyone picking a new colour.
+function luminance(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 
 const CHIP_H = 46;
 
 // Three glossy chips in a row, `width` wide between them, the first at (x, y): the year's
-// contributions, the projects I've sent pull requests to, and how many were merged. Needs chipDefs()
-// and the .n/.t styles in the picture.
+// contributions, the projects I've sent pull requests to, and how many were merged. Needs chipDefs(),
+// glassDefs() (for the rim) and the .n/.t styles in the picture.
 function chipRow(stats, T, { x, y, width }) {
   const gap = 18, cw = (width - 2 * gap) / 3, ch = CHIP_H;
   return [
@@ -259,7 +336,7 @@ function chipRow(stats, T, { x, y, width }) {
     const cx = x + i * (cw + gap);
     const s = chipSizes(num(n), label, cw - ch);  // half a chip-height of room at each rounded end
     return `<g transform="translate(${cx.toFixed(1)} ${y})">`
-      + `<rect width="${cw.toFixed(1)}" height="${ch}" rx="${ch / 2}" fill="url(#chip)" stroke="${T.edge}" stroke-width="1.5"/>`
+      + `<rect width="${cw.toFixed(1)}" height="${ch}" rx="${ch / 2}" fill="url(#chip)" stroke="url(#rim)" stroke-width="2"/>`
       + `<rect x="10" y="3" width="${(cw - 20).toFixed(1)}" height="${ch / 2 - 3}" rx="${ch / 4}" fill="url(#gloss)"/>`
       + `<text x="${(cw / 2).toFixed(1)}" y="30" text-anchor="middle"><tspan class="n" style="font-size:${s.n}px">${num(n)}</tspan><tspan class="t" style="font-size:${s.t}px" dx="${s.dx}">${esc(label)}</tspan></text>`
       + '</g>';
@@ -287,4 +364,4 @@ async function readStats(page, token, opts = { budget: newBudget() }) {
 // GitHub's annotation format wants %, CR and LF escaped, in that order.
 const annotate = (s) => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
 
-module.exports = { parsePage, parseSnake, checkPage, checkGrid, chipRow, chipDefs, CHIP_H, annotate, chipSizes, rateLimitWait, searchPage, queries, newBudget, readPage, readStats, get, esc, num, measure, labels, styles, THEMES, USER, MON, PITCH };
+module.exports = { parsePage, parseSnake, checkPage, checkGrid, chipRow, chipDefs, CHIP_H, annotate, chipSizes, rateLimitWait, searchPage, queries, newBudget, readPage, readStats, get, esc, num, measure, labels, styles, glassDefs, glassPanel, INSET, rand, stars, glint, twinkleCss, delays, luminance, contrast, THEMES, USER, MON, PITCH };
